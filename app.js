@@ -43,6 +43,7 @@ function download(blob, name) {
 const SUPA_URL = 'https://rlethgfslqodcmgguosi.supabase.co';
 const SUPA_KEY = 'sb_publishable_XVw17_bTdlkgCvbbrkDiZg_hA8EhRKt';
 const BUCKET = 'course-media';
+const PRIV_BUCKET = 'exam-private';
 const MEDIA = SUPA_URL + '/storage/v1/object/public/' + BUCKET + '/';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
 const SEP = '\u0001';
@@ -278,6 +279,29 @@ function delFile(id) {
   if (IS_ADMIN && id) sb.storage.from(BUCKET).remove([id]).catch(() => {});
 }
 async function fileURL(id) { return id ? MEDIA + id : null; }
+async function putFileTo(bucket, id, blob) {
+  const { error } = await sb.storage.from(bucket).upload(id, blob, {
+    contentType: blob.type || 'application/octet-stream', upsert: false
+  });
+  if (error) throw error;
+}
+async function readPdfText(file) {
+  if (!window.pdfjsLib) throw new Error('pdf reader missing');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let out = '';
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    let line = '';
+    tc.items.forEach(it => {
+      line += it.str;
+      if (it.hasEOL) { out += line + '\n'; line = ''; } else line += ' ';
+    });
+    out += line + '\n';
+  }
+  return out;
+}
 async function fetchBlob(id) {
   try { const r = await fetch(MEDIA + id); return r.ok ? await r.blob() : null; } catch (e) { return null; }
 }
@@ -1243,7 +1267,7 @@ function lessonDone(sid, l) {
   return !!p.done;
 }
 function courseProgress(sid, cid) {
-  const ls = courseLessons(cid);
+  const ls = courseLessons(cid).filter(l => l.type !== 'book');
   const done = ls.filter(l => lessonDone(sid, l)).length;
   return { total: ls.length, done, pct: ls.length ? Math.round(done / ls.length * 100) : 0, complete: ls.length > 0 && done === ls.length };
 }
@@ -1548,6 +1572,7 @@ function contentTab(c) {
         <input id="lTitle" class="grow" placeholder="العنوان">
         <select id="lType" style="max-width:180px" onchange="lTypeChange(this.value)">
           <option value="file">ملف (PDF / كود)</option>
+          <option value="book">كتاب شرح (PDF)</option>
           <option value="text">نص / شرح</option>
         </select>
       </div>
@@ -1557,8 +1582,8 @@ function contentTab(c) {
     <div class="grid">${ls.map((l, i) => lessonCard(l, i)).join('') || '<p class="muted">لا توجد محتويات بعد.</p>'}</div>`;
 }
 function lessonCard(l, i) {
-  const icon = l.type === 'video' ? '▶' : l.type === 'file' ? '▤' : '✎';
-  const kind = l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : 'نص';
+  const icon = l.type === 'video' ? '▶' : l.type === 'file' ? '▤' : l.type === 'book' ? '📕' : '✎';
+  const kind = l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : l.type === 'book' ? 'كتاب' : 'نص';
   return `<div class="card lesson" style="--d:${(i % 8) * .04}s">
     <div class="lic">${icon}</div>
     <div class="grow"><b>${esc(l.title)}</b>
@@ -1648,7 +1673,7 @@ function delLesson(id) {
 function parseQuestions(text) {
   return String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
     const p = l.split('|').map(s => s.trim());
-    return { q: p[0], opts: p.slice(1, 5).filter(Boolean), correct: Math.max(0, (parseInt(p[5]) || 1) - 1) };
+    return { type: 'mcq', q: p[0], opts: p.slice(1, 5).filter(Boolean), correct: Math.max(0, (parseInt(p[5]) || 1) - 1) };
   }).filter(q => q.q && q.opts.length >= 2 && q.correct < q.opts.length);
 }
 function parseExam(text) {
@@ -1667,15 +1692,18 @@ function parseExam(text) {
 function examsTab(c) {
   const exs = DB.exams.filter(e => e.courseId === c.id);
   const grades = ST.gradeExam && exs.some(e => e.id === ST.gradeExam) ? gradesCard(c, ST.gradeExam) : '';
+  const d = ST.exDraft && ST.exDraft.cid === c.id ? ST.exDraft : null;
   return `
-    <label class="drop" id="dropE" ondragover="dragOn(event,'dropE')" ondragleave="dragOff('dropE')" ondrop="dropExam(event,'${c.id}')">
-      <input type="file" accept=".txt,.json" hidden onchange="uploadExam(this.files[0],'${c.id}')">
-      <div class="drop-ico">✎</div>
-      <div><b>اسحب ملف الامتحان هنا</b> أو <span style="color:var(--acc2)">اختار ملف</span></div>
-      <small class="muted">.txt بالصيغة: السؤال | اختيار1 | اختيار2 | اختيار3 | اختيار4 | رقم الإجابة الصحيحة · أو ملف .json</small>
-    </label>
+    <div class="card"><h3>إضافة امتحان من ملفات PDF</h3>
+      <p class="muted small">ملف الأسئلة بيتعرض للطالب زي ما هو. ملف الإجابات بيتقرأ ويتحفظ للتصحيح، ومحدش من الطلاب يشوفه.</p>
+      <input id="exPdfTitle" placeholder="عنوان الامتحان" style="margin:10px 0">
+      <div class="row"><label class="grow">ملف الأسئلة (PDF)<input type="file" id="exQFile" accept="application/pdf,.pdf"></label></div>
+      <div class="row" style="margin-top:10px"><label class="grow">ملف الإجابات (PDF)<input type="file" id="exAFile" accept="application/pdf,.pdf"></label></div>
+      <div class="row" style="margin-top:12px"><button onclick="readAnswerKey('${c.id}')">اقرأ ملف الإجابات</button></div>
+      ${d ? examDraftPreview(d) : ''}
+    </div>
     <div class="card">
-      <details class="fmt"><summary class="muted" style="cursor:pointer">أو اكتب الامتحان يدوي</summary>
+      <details class="fmt"><summary class="muted" style="cursor:pointer">أو اكتب امتحان اختيار من متعدد يدوي</summary>
         <input id="exTitle" placeholder="عنوان الامتحان" style="margin:12px 0">
         <textarea id="exQ" rows="6" placeholder="ما هو ناتج 2+2؟ | 3 | 4 | 5 | 6 | 2"></textarea>
         <button style="margin-top:12px" onclick="addExamManual('${c.id}')">حفظ الامتحان</button>
@@ -1687,25 +1715,91 @@ function examsTab(c) {
         <button class="ghost sm danger-txt" onclick="delExam('${ex.id}')">حذف</button></div></div>`).join('') || '<p class="muted">لا توجد امتحانات.</p>'}</div>
     ${grades}`;
 }
-function uploadExam(file, cid) {
-  if (!file) return;
-  file.text().then(text => {
-    const qs = parseExam(text);
-    if (!qs.length) return toast('الملف مش بالصيغة الصحيحة');
-    DB.exams.push({ id: uid(), courseId: cid, title: file.name.replace(/\.[^.]+$/, ''), questions: qs });
-    save(); toast('تم رفع الامتحان (' + qs.length + ' سؤال)'); render();
+
+function parseAnswerKey(text) {
+  const norm = String(text || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  const found = {};
+  const bad = [];
+  norm.split('\n').map(l => l.trim()).filter(Boolean).forEach(line => {
+    const m = line.match(/^(\d{1,3})\s*[\).\-:：]\s*(.+)$/);
+    if (!m) return;
+    const n = Number(m[1]);
+    const v = m[2].trim();
+    const mod = v.match(/^الإجابة النموذجية\s*[:：]?\s*([\s\S]*)$/);
+    let item = null;
+    if (mod) item = { type: 'essay', model: mod[1].trim() };
+    else if (/^[A-Ea-e]$/.test(v)) {
+      const c = v.toUpperCase().charCodeAt(0) - 65;
+      item = { type: 'mcq', correct: c, opts: Array.from({ length: Math.max(4, c + 1) }, (_, k) => String.fromCharCode(65 + k)) };
+    }
+    else if (/^(صح|صحيح|true|t)$/i.test(v)) item = { type: 'mcq', correct: 0, opts: ['صح', 'غلط'] };
+    else if (/^(غلط|خطأ|خطا|false|f)$/i.test(v)) item = { type: 'mcq', correct: 1, opts: ['صح', 'غلط'] };
+    if (item) found[n] = item; else bad.push(line);
   });
+  const nums = Object.keys(found).map(Number);
+  const N = nums.length ? Math.max(...nums) : 0;
+  const questions = [];
+  const problems = [];
+  for (let n = 1; n <= N; n++) {
+    if (!found[n]) { problems.push('رقم ' + n + ' مش موجود في الملف'); questions.push(null); }
+    else questions.push(found[n]);
+  }
+  if (bad.length) problems.push('سطور مش مفهومة: ' + bad.join(' | '));
+  if (!N) problems.push('ملف الإجابات فاضي أو مش بالصيغة الصح');
+  return { questions, problems };
 }
-function dropExam(e, cid) { e.preventDefault(); dragOff('dropE'); uploadExam(e.dataTransfer.files[0], cid); }
-function addExamManual(cid) {
-  const title = $('#exTitle').value.trim();
-  const qs = parseQuestions($('#exQ').value);
-  if (!title || !qs.length) return toast('اكتب عنوان وسؤال واحد على الأقل');
-  DB.exams.push({ id: uid(), courseId: cid, title, questions: qs });
+async function readAnswerKey(cid) {
+  const title = ($('#exPdfTitle').value || '').trim();
+  const qFile = $('#exQFile').files[0];
+  const aFile = $('#exAFile').files[0];
+  if (!title) return toast('اكتب عنوان الامتحان');
+  if (!qFile || !aFile) return toast('اختار ملف الأسئلة وملف الإجابات');
+  toast('جاري قراءة ملف الإجابات…');
+  let text = '';
+  try { text = await readPdfText(aFile); }
+  catch (e) { console.error(e); return toast('مش قادر أقرأ ملف الإجابات · اتأكد إنه PDF نصي مش صورة'); }
+  const key = parseAnswerKey(text);
+  ST.exDraft = { cid, title, qFile, aFile, ...key };
+  render();
+}
+function examDraftPreview(d) {
+  const rows = d.questions.map((q, i) => {
+    if (!q) return `<tr><td>${i + 1}</td><td>-</td><td style="color:#e5484d">ناقص</td></tr>`;
+    if (q.type === 'essay') return `<tr><td>${i + 1}</td><td>مقالي</td><td>${esc((q.model || '-').slice(0, 140))}</td></tr>`;
+    return `<tr><td>${i + 1}</td><td>اختيار</td><td>${esc(q.opts[q.correct])}</td></tr>`;
+  }).join('');
+  const problems = d.problems.length ? `<p style="color:#e5484d">${esc(d.problems.join(' · '))}</p>` : '';
+  const ok = d.problems.length === 0 && d.questions.length > 0;
+  return `<div style="margin-top:16px"><h3>معاينة الإجابات المقروءة (${d.questions.length} سؤال)</h3>
+    ${problems}
+    <div class="tbl"><table><tr><th>#</th><th>النوع</th><th>الإجابة</th></tr>${rows}</table></div>
+    <div class="row" style="margin-top:12px"><button ${ok ? '' : 'disabled'} onclick="saveExamDraft()">احفظ الامتحان</button>
+      <button class="ghost sm" onclick="ST.exDraft=null;render()">إلغاء</button></div>
+    ${ok ? '<p class="muted small">راجع الإجابات. لو صح اضغط احفظ.</p>' : '<p class="muted small">صلّح الملف واقرأه تاني قبل الحفظ.</p>'}</div>`;
+}
+async function saveExamDraft() {
+  const d = ST.exDraft;
+  if (!d || d.problems.length) return toast('صلّح المشاكل الأول');
+  const id = uid(), qId = uid(), aId = uid();
+  try {
+    await putFile(qId, d.qFile);
+    await putFileTo(PRIV_BUCKET, aId, d.aFile);
+  } catch (e) { console.error(e); return toast('مش قادر أرفع الملفات'); }
+  const questions = d.questions.map(q => q.type === 'essay' ? { type: 'essay' } : { type: 'mcq', opts: q.opts, correct: q.correct });
+  const model = {};
+  d.questions.forEach((q, i) => { if (q.type === 'essay') model[i + 1] = q.model; });
+  DB.exams.push({ id, courseId: d.cid, title: d.title, questionsFileId: qId, questionsFileName: d.qFile.name,
+    answersFileId: aId, questions, model });
+  ST.exDraft = null;
   save(); toast('تم حفظ الامتحان'); render();
 }
 function delExam(id) {
-  if (!confirm('حذف الامتحان ودرجاته؟')) return;
+  if (!confirm('حذف الامتحان ودرجاته وملفاته؟')) return;
+  const ex = DB.exams.find(e => e.id === id);
+  if (ex) {
+    if (ex.questionsFileId) delFile(ex.questionsFileId);
+    if (ex.answersFileId && IS_ADMIN) sb.storage.from(PRIV_BUCKET).remove([ex.answersFileId]).catch(() => {});
+  }
   DB.exams = DB.exams.filter(e => e.id !== id);
   DB.grades = DB.grades.filter(g => g.examId !== id);
   if (ST.gradeExam === id) ST.gradeExam = null;
@@ -1715,27 +1809,45 @@ function gradesCard(c, exId) {
   const ex = DB.exams.find(e => e.id === exId);
   if (!ex) return '';
   const max = ex.questions.length;
+  const essayCount = ex.questions.filter(q => q.type === 'essay').length;
   const rows = courseStudents(c.id).map(s => {
     const g = DB.grades.find(x => x.studentId === s.id && x.examId === exId);
+    const essays = g && g.essays && g.essays.length
+      ? g.essays.map(e => `<div style="margin:6px 0"><b>${e.n}.</b> ${esc(e.text || '-')}
+          <div class="muted small">النموذجية: ${esc((ex.model && ex.model[e.n]) || '-')}</div></div>`).join('')
+      : '<span class="muted small">-</span>';
     return `<tr><td>${esc(s.name)}</td>
       <td>${g ? `<b>${g.score}</b> / ${g.max} <small class="muted">(${Math.round(g.score / (g.max || 1) * 100)}% · ${g.source === 'auto' ? 'تلقائي' : 'يدوي'})</small>` : '-'}</td>
-      <td><input type="number" min="0" max="${max}" class="gIn" data-sid="${s.id}" placeholder="من ${max}" style="max-width:140px"></td></tr>`;
+      <td><input type="number" min="0" max="${essayCount}" class="gIn" data-sid="${s.id}" placeholder="${essayCount ? 'من ' + essayCount : 'مفيش مقالي'}" style="max-width:140px" ${essayCount ? '' : 'disabled'}></td>
+      <td style="min-width:220px">${essays}</td></tr>`;
   }).join('');
   return `<div class="card"><h3>درجات: ${esc(ex.title)}</h3>
-    <div class="tbl"><table><tr><th>الطالب</th><th>الدرجة</th><th>درجة يدوية</th></tr>
-    ${rows || '<tr><td colspan="3" class="muted">لا يوجد طلاب</td></tr>'}</table></div>
+    <p class="muted small">الدرجة التلقائية بتتحسب من الاختيار وصح/غلط. اكتب درجة المقالي يدوي، وهتتضاف للدرجة.</p>
+    <div class="tbl"><table><tr><th>الطالب</th><th>الدرجة</th><th>درجة المقالي</th><th>إجابات المقالي</th></tr>
+    ${rows || '<tr><td colspan="4" class="muted">لا يوجد طلاب</td></tr>'}</table></div>
     <div class="row" style="margin-top:12px"><button onclick="saveGrades('${exId}')">حفظ الدرجات</button></div></div>`;
 }
 function saveGrades(exId) {
   const ex = DB.exams.find(e => e.id === exId);
   if (!ex) return;
+  const max = ex.questions.length;
+  const essayCount = ex.questions.filter(q => q.type === 'essay').length;
   $$('.gIn').forEach(inp => {
-    if (inp.value === '') return;
+    if (inp.value === '' || inp.disabled) return;
     const sid = inp.dataset.sid;
-    const score = Math.max(0, Math.min(ex.questions.length, Number(inp.value)));
-    const g = DB.grades.find(x => x.studentId === sid && x.examId === exId);
-    if (g) { g.score = score; g.max = ex.questions.length; g.source = 'manual'; g.date = Date.now(); }
-    else DB.grades.push({ id: uid(), studentId: sid, examId: exId, score, max: ex.questions.length, source: 'manual', date: Date.now() });
+    const pts = Math.max(0, Math.min(essayCount, Number(inp.value)));
+    let g = DB.grades.find(x => x.studentId === sid && x.examId === exId);
+    if (!g) {
+      g = { id: uid(), studentId: sid, examId: exId, score: 0, max, source: 'manual', date: Date.now() };
+      DB.grades.push(g);
+    }
+    const base = g.autoScore != null ? g.autoScore : (g.source === 'auto' ? g.score : 0);
+    g.autoScore = base;
+    g.essayScore = pts;
+    g.score = base + pts;
+    g.max = max;
+    g.source = 'manual';
+    g.date = Date.now();
   });
   save(); toast('تم حفظ الدرجات'); render();
 }
@@ -1789,8 +1901,8 @@ function renderStudentProfile() {
   const lessonRows = st.lessons.map(l => {
     const p = DB.progress[s.id + '|' + l.id] || {};
     const done = lessonDone(s.id, l);
-    return `<tr><td>${l.type === 'video' ? '▶' : l.type === 'file' ? '▤' : '✎'} ${esc(l.title)}</td>
-      <td class="muted small">${l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : 'نص'}</td>
+    return `<tr><td>${l.type === 'video' ? '▶' : l.type === 'file' ? '▤' : l.type === 'book' ? '📕' : '✎'} ${esc(l.title)}</td>
+      <td class="muted small">${l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : l.type === 'book' ? 'كتاب' : 'نص'}</td>
       <td>${l.type === 'video' ? (p.pct || 0) + '%' : (p.done ? 'تم الاطلاع' : 'لم يُفتح')}</td>
       <td>${done ? '<span class="done-tick">✔ مكتمل</span>' : '<span class="muted small">—</span>'}</td></tr>`;
   }).join('') || '<tr><td colspan="4" class="muted">الكورس لسه مفيش فيه دروس.</td></tr>';
@@ -2284,7 +2396,7 @@ function renderStudentCourse() {
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${t === k ? 'on' : ''}" onclick="ST.stab='${k}';render()">${l}</button>`).join('')}</div>
     ${body}`);
   if (t === 'chat') startChat('c:' + cid, true);
-  if (t === 'lessons') hydrate();
+  if (t === 'lessons' || t === 'exams') hydrate();
   if (t === 'cert' && DB.settings.certs) {
     const cv = $('#certCanvas');
     if (cv) drawCertificate(cv, certData(s.id));
@@ -2293,14 +2405,19 @@ function renderStudentCourse() {
 
 function studentLessons(cid) {
   const s = getStudent(SESSION.id);
-  const ls = courseLessons(cid);
+  const ls = courseLessons(cid).slice().sort((a, b) => (b.type === 'book') - (a.type === 'book'));
   if (!ls.length) return '<div class="card muted">لم يُضف المدير محتوى بعد.</div>';
   return `<div class="grid wide">${ls.map((l, i) => {
     const p = DB.progress[s.id + '|' + l.id] || {};
     if (l.locked) return `<div class="card" style="--d:${(i % 8) * .04}s"><div class="row between"><h3 style="margin:0">${esc(l.title)}</h3><span class="chip-mono">🔒 مقفول</span></div><p class="muted small" style="margin:8px 0 0">${s.paid ? 'خلّص الدرس اللي قبله لآخره (100%) عشان يتفتح ده' : 'الكورس محتاج تفعيل من الإدارة عشان تفتح الدروس'}</p></div>`;
+    if (l.type === 'book') {
+      return `<div class="card" style="--d:${(i % 8) * .04}s"><div class="row between"><h3 style="margin:0">${esc(l.title)}</h3><span class="chip-mono">كتاب الشرح</span></div>
+        <iframe data-file="${l.fileId}" title="${esc(l.title)}" style="width:100%;height:70vh;min-height:420px;border:0;border-radius:12px;margin-top:10px;background:#fff"></iframe>
+        <a class="ghost sm" style="display:inline-flex;margin-top:10px" data-file="${l.fileId}" target="_blank" rel="noopener">فتح الكتاب في تبويب جديد</a></div>`;
+    }
     const done = lessonDone(s.id, l);
     const head = `<div class="row between"><h3 style="margin:0">${esc(l.title)}</h3>
-      ${done ? '<span class="pill ok">✔ مكتمل</span>' : '<span class="chip-mono">' + (l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : 'نص') + '</span>'}</div>`;
+      ${done ? '<span class="pill ok">✔ مكتمل</span>' : '<span class="chip-mono">' + (l.type === 'video' ? 'فيديو' : l.type === 'file' ? 'ملف' : l.type === 'book' ? 'كتاب' : 'نص') + '</span>'}</div>`;
     if (l.type === 'video') {
       return `<div class="card" style="--d:${(i % 8) * .04}s">${head}
         <video data-file="${l.fileId}" data-lesson="${l.id}" controls preload="metadata" playsinline style="width:100%;border-radius:12px;margin-top:10px;background:#000;max-height:380px"></video>
@@ -2322,6 +2439,7 @@ async function hydrate() {
     const url = await fileURL(el.dataset.file);
     if (!url) continue;
     if (el.tagName === 'VIDEO') { el.src = url; trackVideo(el, el.dataset.lesson, SESSION.id); }
+    else if (el.tagName === 'IFRAME') el.src = url;
     else el.href = url;
   }
 }
@@ -2383,12 +2501,25 @@ function studentExams(cid) {
         <span class="pill ok">${Math.round(g.score / (g.max || 1) * 100)}%</span></div>
         <p style="margin:10px 0 0">درجتك: <b style="font-size:22px">${g.score}</b> / ${g.max}</p></div>`;
     }
+    const sheet = ex.questionsFileId
+      ? `<iframe data-file="${ex.questionsFileId}" title="${esc(ex.title)}" style="width:100%;height:60vh;min-height:380px;border:0;border-radius:12px;margin-top:10px;background:#fff"></iframe>
+         <a class="ghost sm" style="display:inline-flex;margin-top:10px" data-file="${ex.questionsFileId}" target="_blank" rel="noopener">فتح ملف الأسئلة في تبويب جديد</a>`
+      : '';
+    const qs = (ex.questions || []).map((q, qi) => {
+      const name = `q_${ex.id}_${qi}`;
+      const head = `<div style="margin-bottom:6px"><b>${qi + 1}.</b> ${q.q ? esc(q.q) : ''}</div>`;
+      if (q.type === 'essay') {
+        return `<div style="margin:14px 0">${head}<textarea name="${name}" rows="4" placeholder="اكتب إجابتك هنا"></textarea></div>`;
+      }
+      const opts = q.opts && q.opts.length ? q.opts : ['A', 'B', 'C', 'D'];
+      return `<div style="margin:14px 0">${head}
+        ${opts.map((o, j) => `<label style="display:flex;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;border:1px solid var(--line);margin-bottom:6px">
+          <input type="radio" name="${name}" value="${j}" style="width:auto"> ${esc(o)}</label>`).join('')}
+      </div>`;
+    }).join('');
     return `<div class="card" style="--d:${(i % 6) * .04}s"><h3>${esc(ex.title)}</h3>
-      ${ex.questions.map((q, qi) => `<div style="margin:14px 0">
-        <div style="margin-bottom:6px"><b>${qi + 1}.</b> ${esc(q.q)}</div>
-        ${q.opts.map((o, j) => `<label style="display:flex;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;border:1px solid var(--line);margin-bottom:6px">
-          <input type="radio" name="q_${ex.id}_${qi}" value="${j}" style="width:auto"> ${esc(o)}</label>`).join('')}
-      </div>`).join('')}
+      ${sheet}
+      ${qs}
       <button onclick="submitExam('${ex.id}')">تسليم الامتحان</button></div>`;
   }).join('');
 }
@@ -2397,10 +2528,18 @@ async function submitExam(exId) {
   if (!ex) return;
   const answers = [];
   const missing = [];
-  ex.questions.forEach((q, i) => {
-    const r = document.querySelector(`input[name="q_${exId}_${i}"]:checked`);
-    if (!r) { missing.push(i + 1); answers.push(null); }
-    else answers.push(Number(r.value));
+  (ex.questions || []).forEach((q, i) => {
+    const name = `q_${exId}_${i}`;
+    if (q.type === 'essay') {
+      const el = document.querySelector(`textarea[name="${name}"]`);
+      const t = el ? el.value.trim() : '';
+      if (!t) missing.push(i + 1);
+      answers.push(t);
+    } else {
+      const r = document.querySelector(`input[name="${name}"]:checked`);
+      if (!r) { missing.push(i + 1); answers.push(null); }
+      else answers.push(Number(r.value));
+    }
   });
   if (missing.length && !confirm(`فيه أسئلة مش متجاوب عليها (${missing.join('، ')}). تسلّم برضه؟`)) return;
   try {
