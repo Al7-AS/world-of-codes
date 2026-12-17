@@ -47,13 +47,14 @@ const PRIV_BUCKET = 'exam-private';
 const MEDIA = SUPA_URL + '/storage/v1/object/public/' + BUCKET + '/';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
 const SEP = '\u0001';
-const COLS = ['courses', 'students', 'lessons', 'exams', 'grades', 'messages', 'inquiries', 'certs'];
+const COLS = ['courses', 'students', 'lessons', 'exams', 'grades', 'messages', 'inquiries', 'certs', 'paths', 'shorts', 'challenges', 'teams'];
 
 function blank() {
   return {
     adminHash: null,
     courses: [], students: [], lessons: [], exams: [], grades: [],
     progress: {}, messages: [], inquiries: [], certs: [],
+    paths: [], shorts: [], challenges: [], teams: [], chres: [],
     mail: { publicKey: '', serviceId: '', adminTemplate: '', studentTemplate: '', adminEmail: '' },
     settings: {
       freePreview: true,
@@ -86,7 +87,7 @@ function rowsOf() {
     out.set(collection + SEP + id, { collection, id: String(id), course_id: course_id || null, data });
   COLS.forEach(col => (DB[col] || []).forEach(item => {
     let cid = null;
-    if (col === 'students' || col === 'lessons' || col === 'exams') cid = item.courseId || null;
+    if (col === 'students' || col === 'lessons' || col === 'exams' || col === 'challenges' || col === 'teams') cid = item.courseId || null;
     if (col === 'messages') cid = courseIdOfChannel(item.channel);
     add(col, item.id, cid, item);
   }));
@@ -195,6 +196,7 @@ async function loadAdmin() {
   rows.forEach(r => {
     if (COLS.includes(r.collection)) next[r.collection].push({ ...r.data, id: r.id });
     else if (r.collection === 'progress') next.progress[r.id] = r.data;
+    else if (r.collection === 'chres') next.chres.push({ ...r.data, id: r.id });
   });
   DB = next;
   const { data: main, error } = await sb.from('site_settings').select('value').eq('key', 'main').maybeSingle();
@@ -213,6 +215,12 @@ async function loadPublic() {
   const { data: cs, error } = await sb.from('records').select('id,data').eq('collection', 'courses').order('id');
   if (error) throw error;
   DB.courses = (cs || []).map(r => ({ ...r.data, id: r.id }));
+  const [pa, sh] = await Promise.all([
+    sb.from('records').select('id,data').eq('collection', 'paths'),
+    sb.from('records').select('id,data').eq('collection', 'shorts').filter('data->>published', 'neq', 'false')
+  ]);
+  DB.paths = (pa.data || []).map(r => ({ ...r.data, id: r.id }));
+  DB.shorts = (sh.data || []).map(r => ({ ...r.data, id: r.id }));
   const [st, ct, main] = await Promise.all([
     sb.rpc('public_stats'),
     sb.rpc('public_course_counts'),
@@ -349,8 +357,8 @@ function nextCode(c) {
 }
 
 /* ================= الراوتر ================= */
-const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries'];
-const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me'];
+const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results'];
+const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me', 'schallenges', 'sboard', 'splay'];
 const PUBLIC_VIEWS = ['home', 'setup', 'alogin'];
 
 function render() {
@@ -363,9 +371,12 @@ function render() {
     home: renderHome, alogin: renderAlogin,
     dashboard: renderDashboard, courses: renderCourses, course: renderCourse, sprofile: renderStudentProfile,
     dms: renderDMs, dm: renderAdminDM, settings: renderSettings, inquiries: renderInquiries,
-    student: renderStudent, scourse: renderStudentCourse, sdm: renderStudentDM, sprofile_me: renderMyProfile
+    student: renderStudent, scourse: renderStudentCourse, sdm: renderStudentDM, sprofile_me: renderMyProfile,
+    paths: () => renderPaths(), shorts: () => renderShorts(), challenges: () => renderChallenges(), teams: () => renderTeams(), results: () => renderResults(),
+    schallenges: () => renderSChallenges(), sboard: () => renderSBoard(), splay: () => renderSPlay()
   };
   (V[VIEW] || renderHome)();
+  if (typeof afterRender === 'function') afterRender();
   window.scrollTo(0, 0);
 }
 function go(v) { VIEW = v; render(); }
@@ -484,6 +495,7 @@ function renderHome() {
       ${'<span>HTML</span><b>·</b><span>CSS</span><b>·</b><span>JavaScript</span><b>·</b><span>React</span><b>·</b><span>Node.js</span><b>·</b><span>Python</span><b>·</b><span>Git</span><b>·</b><span>SQL</span><b>·</b><span>APIs</span><b>·</b>'.repeat(2)}
     </div></div>
 
+    ${homePathsHTML()}${homeShortsHTML()}
     <section class="home-courses" id="home-courses">
       <div class="sec-head"><span class="hash">#</span><h2>الكورسات المتاحة</h2><span class="line"></span></div>
       <div class="grid">${cards}</div>
@@ -1244,7 +1256,12 @@ function shell(active, body) {
     ['courses', '{}', 'الكورسات'],
     ['dms', '@', 'رسائل الطلاب'],
     ['inquiries', '!', 'طلبات الاشتراك'],
-    ['settings', '#', 'الإعدادات']
+    ['settings', '#', 'الإعدادات'],
+    ['paths', '/', 'المسارات'],
+    ['shorts', '>', 'الشورتس'],
+    ['challenges', '*', 'التحديات'],
+    ['teams', '+', 'الفرق'],
+    ['results', '%', 'نتايج التحديات']
   ];
   return `<div class="app-shell">
     <aside class="side">
@@ -2289,7 +2306,7 @@ function closeModal() {
 /* ================= منطقة الطالب ================= */
 function studentShell(active, body) {
   const s = getStudent(SESSION.id);
-  const items = [['student', 'لوحتي'], ['scourse', 'الكورس'], ['sprofile_me', 'ملفي'], ['sdm', 'الرسائل']];
+  const items = [['student', 'لوحتي'], ['scourse', 'الكورس'], ['schallenges', 'التحديات'], ['sboard', 'الترتيب'], ['splay', 'الملعب'], ['sprofile_me', 'ملفي'], ['sdm', 'الرسائل']];
   return `<header class="stu-top">
     <div class="brand-lg"><span class="logo-mark">&lt;/&gt;</span>
       <div class="brand-txt"><b>${APP_NAME}</b><small>STUDENT</small></div></div>

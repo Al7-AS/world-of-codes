@@ -300,3 +300,24 @@ body.modal-open{overflow:hidden}
 .preview-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
 .preview-foot .muted{max-width:58ch}
 .preview-foot button{flex-shrink:0}
+
+/* ===== الإضافات: المسارات · الشورتس · التحديات · الترتيب ===== */
+.home-paths, .home-shorts { padding-block: 24px; }
+.sec-title { margin: 0 0 12px; }
+.path-card ol { margin: 8px 0; padding-inline-start: 20px; }
+.shorts-feed { display: flex; flex-direction: column; height: min(80vh, 640px); overflow-y: auto; scroll-snap-type: y mandatory; border-radius: 16px; background: #000; }
+.short { position: relative; flex: 0 0 100%; height: min(80vh, 640px); scroll-snap-align: start; display: flex; align-items: center; justify-content: center; }
+.short video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.short-cap { position: absolute; bottom: 12px; inset-inline: 12px; color: #fff; font-weight: 700; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.short-thumb { width: 160px; max-width: 100%; border-radius: 8px; margin-top: 8px; }
+.short-row { margin-bottom: 10px; }
+.code-area { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; direction: ltr; text-align: left; min-height: 120px; }
+.ch-card { margin-bottom: 0; }
+.ch-editor { margin: 12px 0; }
+.ch-preview { margin-top: 10px; }
+.ch-frame { width: 100%; height: 260px; border: 1px solid #334155; border-radius: 10px; background: #fff; }
+.code-out { direction: ltr; text-align: left; background: rgba(127,127,127,.12); padding: 10px; border-radius: 8px; white-space: pre-wrap; overflow-x: auto; }
+.tests { padding-inline-start: 18px; }
+.tests li.ok, .ch-out li.ok { color: #16a34a; }
+.tests li.bad, .ch-out li.bad, .bad { color: #dc2626; }
+.me td { font-weight: 700; }
