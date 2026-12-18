@@ -359,7 +359,7 @@ function nextCode(c) {
 /* ================= الراوتر ================= */
 const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results', 'vault'];
 const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me', 'schallenges', 'sboard', 'splay'];
-const PUBLIC_VIEWS = ['home', 'setup', 'alogin'];
+const PUBLIC_VIEWS = ['home', 'setup'];
 
 function render() {
   stopTimer();
@@ -368,7 +368,7 @@ function render() {
   document.body.dataset.view = VIEW;
   if (PUBLIC_VIEWS.includes(VIEW)) startRain(); else stopRain();
   const V = {
-    home: renderHome, alogin: renderAlogin,
+    home: renderHome,
     dashboard: renderDashboard, courses: renderCourses, course: renderCourse, sprofile: renderStudentProfile,
     dms: renderDMs, dm: renderAdminDM, settings: renderSettings, inquiries: renderInquiries,
     student: renderStudent, scourse: renderStudentCourse, sdm: renderStudentDM, sprofile_me: renderMyProfile,
@@ -457,7 +457,6 @@ function renderHome() {
       <nav class="home-nav">
         <a href="#home-courses">الكورسات</a>
         <a href="#student-entry">دخول الطالب</a>
-        <button class="ghost sm" onclick="adminEntry()">دخول المدير</button>
       </nav>
     </header>
 
@@ -507,10 +506,10 @@ function renderHome() {
       <div class="card glass student-entry" id="student-entry">
         <div class="section-kicker">STUDENT AREA</div>
         <h2>مرحباً بعودتك</h2>
-        <p class="muted small">سجّل بالاسم والكود اللي وصلك من إدارة المنصة.</p>
-        <input id="sName" placeholder="الاسم بالكامل" autocomplete="off" style="margin-bottom:10px">
-        <input id="sCode" placeholder="كود الطالب · مثال A-1" autocomplete="off" style="direction:ltr;text-align:left">
-        <button class="full" style="margin-top:14px" onclick="studentLogin()">دخول إلى حسابي ←</button>
+        <p class="muted small">الطالب يدخل بالاسم وكود الطالب. المدير يدخل بإيميل الحساب وكلمة المرور من نفس المكان.</p>
+        <input id="sName" placeholder="اسم الطالب أو البريد الإلكتروني للمدير" autocomplete="username" style="margin-bottom:10px">
+        <input id="sCode" placeholder="كود الطالب أو كلمة مرور المدير" autocomplete="current-password" style="direction:ltr;text-align:left">
+        <button class="full" style="margin-top:14px" onclick="studentLogin()">دخول ←</button>
         <p id="sErr" class="err"></p>
       </div>
       <div class="card glass intro-card">
@@ -1195,17 +1194,51 @@ async function botReply(raw) {
 /* ================= الدخول والتسجيل ================= */
 async function studentLogin() {
   const n = ($('#sName').value || '').trim();
-  const c = ($('#sCode').value || '').trim().toUpperCase();
+  const cRaw = ($('#sCode').value || '').trim();
+  const errEl = $('#sErr');
+  if (!n || !cRaw) { errEl.textContent = 'اكتب بيانات الدخول أولاً'; return; }
+
+  // المدير يستخدم نفس حقلي الدخول: البريد الإلكتروني + كلمة مرور Supabase Auth.
+  // الطالب يستمر في الدخول بالطريقة الحالية: الاسم + كود الطالب.
+  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n);
+  if (looksLikeEmail) {
+    const btn = document.querySelector('.student-entry button.full');
+    if (btn) btn.disabled = true;
+    errEl.textContent = '';
+    try {
+      const { error } = await sb.auth.signInWithPassword({ email: n, password: cRaw });
+      if (error) throw error;
+      try {
+        await loadAdmin();
+      } catch (loadError) {
+        await sb.auth.signOut();
+        throw loadError;
+      }
+      SESSION = { role: 'admin' };
+      sess();
+      ST = {};
+      VIEW = 'dashboard';
+      toast('تم تسجيل دخول المدير بنجاح');
+      render();
+    } catch (e) {
+      console.error(e);
+      if (btn) btn.disabled = false;
+      errEl.textContent = 'بيانات المدير غير صحيحة أو تعذر تحميل لوحة التحكم';
+      shake('.student-entry');
+    }
+    return;
+  }
+
+  const c = cRaw.toUpperCase();
   const { data, error } = await sb.rpc('student_login', { p_name: n, p_code: c });
-  if (error || !data) { $('#sErr').textContent = 'الاسم أو الكود غير صحيح · راجع البيانات مع إدارة المنصة'; shake('.student-entry'); return; }
+  if (error || !data) { errEl.textContent = 'الاسم أو الكود غير صحيح · راجع البيانات مع إدارة المنصة'; shake('.student-entry'); return; }
   SESSION = { role: 'student', id: data.id, code: c };
   sess();
   ST = {};
   const ok = await loadStudent();
-  if (!ok) { SESSION = null; sess(); $('#sErr').textContent = 'مش قادر أفتح حسابك دلوقتي · جرّب تاني'; return; }
+  if (!ok) { SESSION = null; sess(); errEl.textContent = 'مش قادر أفتح حسابك دلوقتي · جرّب تاني'; return; }
   const s = getStudent(SESSION.id);
   if (s.paid) {
-    /* الطالب اللي دفع بيدخل الكورس على طول */
     ST.courseId = s.courseId;
     ST.stab = 'lessons';
     VIEW = 'scourse';
@@ -1215,7 +1248,7 @@ async function studentLogin() {
   }
   render();
 }
-function adminEntry() { VIEW = 'alogin'; render(); }
+function adminEntry() { /* تم إلغاء مدخل المدير المنفصل؛ الدخول من نموذج الدخول الرئيسي. */ }
 function authPage(inner) {
   return `<div class="auth-page"><div class="card glass auth-card">
     <div class="auth-logo"><span class="logo-mark">&lt;/&gt;</span>
