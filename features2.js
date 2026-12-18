@@ -151,25 +151,16 @@ function exProgress(exId) {
   if (txt) txt.textContent = `${done} من ${qs.length} سؤال`;
 }
 function examResultCard(ex, g, idx) {
-  const det = g.details || [];
-  const pct = g.max ? Math.round((g.score / g.max) * 100) : 0;
-  const items = det.map((d, i) => {
-    if (d.type === 'essay') return `<div class="ex-rev neutral" style="--d:${i * .06}s">
-      <b>${d.n}. ${esc(d.q || '')}</b>
-      <p class="small">إجابتك: ${esc(d.yours || '—')}</p>
-      <p class="small muted">الإجابة النموذجية: ${esc(d.model || '—')}</p></div>`;
-    const opts = d.opts || [];
-    return `<div class="ex-rev ${d.ok ? 'right' : 'wrong'}" style="--d:${i * .06}s">
-      <b>${d.n}. ${esc(d.q || '')}</b>
-      <p class="small">إجابتك: ${d.yours == null ? 'مش متجاوب' : esc(opts[d.yours])}</p>
-      ${d.ok ? '<p class="small ok">✔ صح</p>' : `<p class="small good">الإجابة الصح: ${esc(opts[d.correct])}</p>`}
-    </div>`;
-  }).join('');
+  const pending = !!g.essayPending;
+  const objectiveMax = Number(g.objectiveMax ?? (g.details || []).filter(x => x.type !== 'essay').length);
+  const autoScore = Number(g.autoScore ?? g.score ?? 0);
+  const finalScore = Number(g.score || 0);
+  const pct = g.max ? Math.round((finalScore / g.max) * 100) : 0;
   return `<div class="card ex-card" style="--d:${idx * .05}s">
     <h3>${esc(ex.title)}</h3>
-    <div class="score-ring" style="--p:${pct}"><div><b data-count="${g.score}">0</b><small>من ${g.max}</small></div></div>
-    <p class="muted small" style="text-align:center">نسبتك ${pct}%</p>
-    ${items}
+    <div class="score-ring" style="--p:${pending ? (objectiveMax ? Math.round(autoScore / objectiveMax * 100) : 0) : pct}"><div><b>${pending ? autoScore : finalScore}</b><small>من ${pending ? objectiveMax : g.max}</small></div></div>
+    ${pending ? `<div style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card2,rgba(120,130,160,.08))"><b>تم استلام امتحانك بنجاح.</b><p class="small">ظهرت نتيجة الأسئلة الموضوعية، أما الأسئلة المقالية فما زالت قيد التصحيح لدى مدير المنصة. سيتم إضافة درجاتها إلى حسابك فور الانتهاء من التصحيح.</p></div>` : `<p class="muted small" style="text-align:center">درجتك النهائية ${finalScore} من ${g.max} · ${pct}%</p>`}
+    ${!pending && g.answersFileUrl ? `<a href="${esc(g.answersFileUrl)}" style="display:inline-flex;margin-top:12px;padding:9px 14px;border-radius:9px;background:var(--acc);color:white;text-decoration:none" target="_blank" rel="noopener">تحميل ملف التصحيح${g.answersFileName ? ' · ' + esc(g.answersFileName) : ''}</a>` : ''}
   </div>`;
 }
 async function submitExamV2(exId) {
@@ -184,7 +175,7 @@ async function submitExamV2(exId) {
   if (missing && !confirm(`فيه ${missing} سؤال مش متجاوب. تسلّم كده؟`)) return;
   try {
     const out = await studentRpc('student_submit_exam', { p_exam: exId, p_answers: answers });
-    toast(`نتيجتك ${out.score} من ${out.max}`);
+    toast(out.hasEssay ? `نتيجة الأسئلة الموضوعية: ${out.score} من ${out.max} · المقالي قيد التصحيح` : `نتيجتك ${out.score} من ${out.max}`);
     await loadStudent();
     render();
   } catch (e) { console.error(e); toast(rpcErrMsg(e)); }

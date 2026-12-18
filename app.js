@@ -1819,50 +1819,72 @@ function delExam(id) {
 function gradesCard(c, exId) {
   const ex = DB.exams.find(e => e.id === exId);
   if (!ex) return '';
-  const max = ex.questions.length;
   const essayCount = ex.questions.filter(q => q.type === 'essay').length;
+  const objectiveCount = ex.questions.length - essayCount;
   const rows = courseStudents(c.id).map(s => {
     const g = DB.grades.find(x => x.studentId === s.id && x.examId === exId);
-    const essays = g && g.essays && g.essays.length
-      ? g.essays.map(e => `<div style="margin:6px 0"><b>${e.n}.</b> ${esc(e.text || '-')}
-          <div class="muted small">النموذجية: ${esc((ex.model && ex.model[e.n]) || '-')}</div></div>`).join('')
-      : '<span class="muted small">-</span>';
-    return `<tr><td>${esc(s.name)}</td>
-      <td>${g ? `<b>${g.score}</b> / ${g.max} <small class="muted">(${Math.round(g.score / (g.max || 1) * 100)}% · ${g.source === 'auto' ? 'تلقائي' : 'يدوي'})</small>` : '-'}</td>
-      <td><input type="number" min="0" max="${essayCount}" class="gIn" data-sid="${s.id}" placeholder="${essayCount ? 'من ' + essayCount : 'مفيش مقالي'}" style="max-width:140px" ${essayCount ? '' : 'disabled'}></td>
-      <td style="min-width:220px">${essays}</td></tr>`;
+    const detailRows = g && Array.isArray(g.details) ? g.details.map(d => {
+      if (d.type === 'essay') return `<div style="margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:9px"><b>${d.n}. ${esc(d.q || 'سؤال مقالي')}</b><p class="small" style="white-space:pre-wrap">إجابة الطالب: ${esc(d.yours || 'لم يكتب إجابة')}</p></div>`;
+      const opts = d.opts || [];
+      const chosen = d.yours == null ? 'لم يختر إجابة' : (opts[d.yours] || 'إجابة غير معروفة');
+      const correct = d.correct == null ? 'غير محددة' : (opts[d.correct] || '');
+      return `<div style="margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:9px"><b>${d.n}. ${esc(d.q || '')}</b><p class="small">إجابة الطالب: ${esc(chosen)} · ${d.ok ? 'صحيحة' : 'غير صحيحة'}</p><p class="small muted">الإجابة الصحيحة: ${esc(correct)}</p></div>`;
+    }).join('') : (g && g.essays ? g.essays.map(e => `<div style="margin:6px 0"><b>${e.n}.</b> ${esc(e.text || '-')}</div>`).join('') : '<span class="muted small">لم يتم التسليم</span>');
+    const essays = g ? (g.essays || []).map(e => `<div style="margin:6px 0"><b>${e.n}.</b> ${esc(e.text || '-')}</div>`).join('') : '';
+    return `<tr><td>${esc(s.name)}<div class="muted small">${esc(s.email || s.code || '')}</div></td>
+      <td>${g ? `<b>${g.score}</b> / ${g.max}<small class="muted"> · موضوعي ${g.autoScore ?? g.score}/${g.objectiveMax ?? objectiveCount} · ${g.essayPending ? 'المقالي قيد التصحيح' : 'تم التصحيح'}</small>` : '<span class="muted">لم يسلّم</span>'}</td>
+      <td><input type="number" min="0" max="${essayCount}" class="gIn" data-sid="${s.id}" value="${g && g.essayScore != null ? g.essayScore : ''}" placeholder="من ${essayCount}" style="max-width:110px" ${essayCount && g ? '' : 'disabled'}></td>
+      <td style="min-width:260px">${detailRows}</td>
+      <td style="min-width:190px"><input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" data-feedback-file="${s.id}" ${g ? '' : 'disabled'} style="max-width:190px"><div class="small muted">${g && g.answersFileName ? 'الملف الحالي: ' + esc(g.answersFileName) : (g && g.answersFileUrl ? 'تم إرسال ملف سابق' : 'اختياري: ملف التصحيح')}</div></td></tr>`;
   }).join('');
-  return `<div class="card"><h3>درجات: ${esc(ex.title)}</h3>
-    <p class="muted small">الدرجة التلقائية بتتحسب من الاختيار وصح/غلط. اكتب درجة المقالي يدوي، وهتتضاف للدرجة.</p>
-    <div class="tbl"><table><tr><th>الطالب</th><th>الدرجة</th><th>درجة المقالي</th><th>إجابات المقالي</th></tr>
-    ${rows || '<tr><td colspan="4" class="muted">لا يوجد طلاب</td></tr>'}</table></div>
-    <div class="row" style="margin-top:12px"><button onclick="saveGrades('${exId}')">حفظ الدرجات</button></div></div>`;
+  return `<div class="card"><h3>مراجعة وتصحيح: ${esc(ex.title)}</h3>
+    <p class="muted small">كل التسليمات محفوظة هنا. راجع إجابات الاختياري والصح والغلط والمقالي، ثم أدخل درجة المقالي. يمكنك إرفاق ملف التصحيح لإتاحته للطالب من حسابه.</p>
+    <div class="tbl"><table><tr><th>الطالب</th><th>النتيجة</th><th>درجة المقالي</th><th>كل الإجابات</th><th>ملف التصحيح للطالب</th></tr>
+    ${rows || '<tr><td colspan="5" class="muted">لا يوجد طلاب</td></tr>'}</table></div>
+    <div class="row" style="margin-top:12px"><button onclick="saveGrades('${exId}')">حفظ التصحيح وإرسال الملفات</button></div></div>`;
 }
-function saveGrades(exId) {
+async function saveGrades(exId) {
   const ex = DB.exams.find(e => e.id === exId);
   if (!ex) return;
   const max = ex.questions.length;
   const essayCount = ex.questions.filter(q => q.type === 'essay').length;
-  $$('.gIn').forEach(inp => {
-    if (inp.value === '' || inp.disabled) return;
+  const inputs = $$('.gIn');
+  for (const inp of inputs) {
     const sid = inp.dataset.sid;
-    const pts = Math.max(0, Math.min(essayCount, Number(inp.value)));
     let g = DB.grades.find(x => x.studentId === sid && x.examId === exId);
-    if (!g) {
-      g = { id: uid(), studentId: sid, examId: exId, score: 0, max, source: 'manual', date: Date.now() };
-      DB.grades.push(g);
+    if (!g) continue;
+    if (inp.value !== '' && !inp.disabled) {
+      const pts = Math.max(0, Math.min(essayCount, Number(inp.value)));
+      const base = Number(g.autoScore != null ? g.autoScore : g.score || 0);
+      g.autoScore = base;
+      g.essayScore = pts;
+      g.score = base + pts;
+      g.max = max;
+      g.essayPending = false;
+      g.reviewedAt = Date.now();
+      g.source = 'manual';
+      g.date = Date.now();
     }
-    const base = g.autoScore != null ? g.autoScore : (g.source === 'auto' ? g.score : 0);
-    g.autoScore = base;
-    g.essayScore = pts;
-    g.score = base + pts;
-    g.max = max;
-    g.source = 'manual';
-    g.date = Date.now();
-  });
-  save(); toast('تم حفظ الدرجات'); render();
+    const fileInput = document.querySelector(`[data-feedback-file="${sid}"]`);
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (file) {
+      try {
+        const safeName = file.name.replace(/[^\w.\-\u0600-\u06FF]/g, '_').slice(-100);
+        const path = `${sid}/${exId}/${uid()}_${safeName}`;
+        const { error: upErr } = await sb.storage.from('exam-feedback').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' });
+        if (upErr) throw upErr;
+        const { data } = sb.storage.from('exam-feedback').getPublicUrl(path);
+        g.answersFileUrl = data.publicUrl;
+        g.answersFileName = file.name;
+        g.feedbackSentAt = Date.now();
+      } catch (e) { console.error(e); toast('تعذر رفع ملف التصحيح للطالب ' + (getStudent(sid)?.name || '')); return; }
+    }
+  }
+  save();
+  await flush();
+  toast('تم حفظ التصحيح وإرسال الملفات للطلاب');
+  render();
 }
-
 /* --- التقدم --- */
 function progressTab(c) {
   const vids = courseLessons(c.id).filter(l => l.type === 'video');
