@@ -506,9 +506,9 @@ function renderHome() {
       <div class="card glass student-entry" id="student-entry">
         <div class="section-kicker">STUDENT AREA</div>
         <h2>مرحباً بعودتك</h2>
-        <p class="muted small">الطالب يدخل بالاسم وكود الطالب. المدير يدخل بإيميل الحساب وكلمة المرور من نفس المكان.</p>
-        <input id="sName" placeholder="اسم الطالب أو البريد الإلكتروني للمدير" autocomplete="username" style="margin-bottom:10px">
-        <input id="sCode" placeholder="كود الطالب أو كلمة مرور المدير" autocomplete="current-password" style="direction:ltr;text-align:left">
+        <p class="muted small">سجّل دخولك لمتابعة الكورسات والتقدم التعليمي.</p>
+        <input id="sName" placeholder="اسم الطالب" autocomplete="username" style="margin-bottom:10px">
+        <input id="sCode" placeholder="كود الطالب" autocomplete="current-password" style="direction:ltr;text-align:left">
         <button class="full" style="margin-top:14px" onclick="studentLogin()">دخول ←</button>
         <p id="sErr" class="err"></p>
       </div>
@@ -1223,7 +1223,7 @@ async function studentLogin() {
     } catch (e) {
       console.error(e);
       if (btn) btn.disabled = false;
-      errEl.textContent = 'بيانات المدير غير صحيحة أو تعذر تحميل لوحة التحكم';
+      errEl.textContent = 'بيانات الدخول غير صحيحة أو تعذر فتح الحساب';
       shake('.student-entry');
     }
     return;
