@@ -47,7 +47,7 @@ const PRIV_BUCKET = 'exam-private';
 const MEDIA = SUPA_URL + '/storage/v1/object/public/' + BUCKET + '/';
 const sb = window.supabase.createClient(SUPA_URL, SUPA_KEY);
 const SEP = '\u0001';
-const COLS = ['courses', 'students', 'lessons', 'exams', 'grades', 'messages', 'inquiries', 'certs', 'paths', 'shorts', 'challenges', 'teams'];
+const COLS = ['courses', 'students', 'lessons', 'exams', 'grades', 'messages', 'inquiries', 'certs', 'paths', 'shorts', 'challenges', 'teams', 'projects', 'dev_tasks', 'income_entries', 'expense_entries', 'project_submissions', 'task_submissions', 'portfolio_items', 'xp_events'];
 
 function blank() {
   return {
@@ -55,6 +55,8 @@ function blank() {
     courses: [], students: [], lessons: [], exams: [], grades: [],
     progress: {}, messages: [], inquiries: [], certs: [],
     paths: [], shorts: [], challenges: [], teams: [], chres: [],
+    projects: [], dev_tasks: [], income_entries: [], expense_entries: [],
+    project_submissions: [], task_submissions: [], portfolio_items: [], xp_events: [],
     mail: { publicKey: '', serviceId: '', adminTemplate: '', studentTemplate: '', adminEmail: '' },
     settings: {
       freePreview: true,
@@ -87,7 +89,7 @@ function rowsOf() {
     out.set(collection + SEP + id, { collection, id: String(id), course_id: course_id || null, data });
   COLS.forEach(col => (DB[col] || []).forEach(item => {
     let cid = null;
-    if (col === 'students' || col === 'lessons' || col === 'exams' || col === 'challenges' || col === 'teams') cid = item.courseId || null;
+    if (col === 'students' || col === 'lessons' || col === 'exams' || col === 'challenges' || col === 'teams' || col === 'projects' || col === 'dev_tasks' || col === 'project_submissions' || col === 'task_submissions') cid = item.courseId || null;
     if (col === 'messages') cid = courseIdOfChannel(item.channel);
     add(col, item.id, cid, item);
   }));
@@ -357,8 +359,8 @@ function nextCode(c) {
 }
 
 /* ================= الراوتر ================= */
-const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results', 'vault'];
-const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me', 'schallenges', 'sboard', 'splay'];
+const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results', 'vault', 'workspace', 'arena'];
+const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me', 'schallenges', 'sboard', 'splay', 'sroadmap', 'sprojects', 'ssimulator', 'sportfolio', 'sarena'];
 const PUBLIC_VIEWS = ['home', 'setup'];
 
 function render() {
@@ -372,8 +374,10 @@ function render() {
     dashboard: renderDashboard, courses: renderCourses, course: renderCourse, sprofile: renderStudentProfile,
     dms: renderDMs, dm: renderAdminDM, settings: renderSettings, inquiries: renderInquiries,
     student: renderStudent, scourse: renderStudentCourse, sdm: renderStudentDM, sprofile_me: renderMyProfile,
-    paths: () => renderPaths(), shorts: () => renderShorts(), challenges: () => renderChallenges(), teams: () => renderTeams(), results: () => renderResults(), vault: () => renderVault(),
-    schallenges: () => renderSChallenges(), sboard: () => renderSBoard(), splay: () => renderSPlay()
+    paths: () => renderPaths(), shorts: () => renderShorts(), challenges: () => renderChallenges(), teams: () => renderTeams(), results: () => renderResults(), vault: () => renderVault(), workspace: () => renderWorkspace(), arena: () => renderAdminArena(),
+    schallenges: () => renderSChallenges(), sboard: () => renderSBoard(), splay: () => renderSPlay(), sroadmap: () => renderStudentRoadmap(),
+    sprojects: () => renderStudentProjects(), ssimulator: () => renderStudentSimulator(),
+    sportfolio: () => renderStudentPortfolio(), sarena: () => renderStudentArena()
   };
   (V[VIEW] || renderHome)();
   if (typeof afterRender === 'function') afterRender();
@@ -1295,7 +1299,9 @@ function shell(active, body) {
     ['challenges', '*', 'التحديات'],
     ['teams', '+', 'الفرق'],
     ['results', '%', 'نتايج التحديات'],
-    ['vault', '$', 'الخزنة']
+    ['vault', '$', 'الخزنة'],
+    ['workspace', '⌘', 'المشاريع والمهام'],
+    ['arena', '⚡', 'ساحة المطورين']
   ];
   return `<div class="app-shell">
     <aside class="side">
@@ -2355,7 +2361,8 @@ function closeModal() {
 /* ================= منطقة الطالب ================= */
 function studentShell(active, body) {
   const s = getStudent(SESSION.id);
-  const items = [['student', 'لوحتي'], ['scourse', 'الكورس'], ['schallenges', 'التحديات'], ['sboard', 'الترتيب'], ['splay', 'الملعب'], ['sprofile_me', 'ملفي'], ['sdm', 'الرسائل']];
+  const items = [['student', 'لوحتي'], ['scourse', 'الكورس'], ['schallenges', 'التحديات'], ['sboard', 'الترتيب'], ['splay', 'الملعب'], ['sprofile_me', 'ملفي'], ['sarena', 'ساحة المطورين'], ['sroadmap', 'مساري التعليمي'], ['sprojects', 'مشاريعي'],
+    ['ssimulator', 'محاكاة المطور'], ['sportfolio', 'ملف أعمالي'], ['sdm', 'الرسائل']];
   return `<header class="stu-top">
     <div class="brand-lg"><span class="logo-mark">&lt;/&gt;</span>
       <div class="brand-txt"><b>${APP_NAME}</b><small>STUDENT</small></div></div>
