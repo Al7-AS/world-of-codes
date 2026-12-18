@@ -357,7 +357,7 @@ function nextCode(c) {
 }
 
 /* ================= الراوتر ================= */
-const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results'];
+const ADMIN_VIEWS = ['dashboard', 'courses', 'course', 'sprofile', 'dms', 'dm', 'settings', 'inquiries', 'paths', 'shorts', 'challenges', 'teams', 'results', 'vault'];
 const STUDENT_VIEWS = ['student', 'scourse', 'sdm', 'sprofile_me', 'schallenges', 'sboard', 'splay'];
 const PUBLIC_VIEWS = ['home', 'setup', 'alogin'];
 
@@ -372,7 +372,7 @@ function render() {
     dashboard: renderDashboard, courses: renderCourses, course: renderCourse, sprofile: renderStudentProfile,
     dms: renderDMs, dm: renderAdminDM, settings: renderSettings, inquiries: renderInquiries,
     student: renderStudent, scourse: renderStudentCourse, sdm: renderStudentDM, sprofile_me: renderMyProfile,
-    paths: () => renderPaths(), shorts: () => renderShorts(), challenges: () => renderChallenges(), teams: () => renderTeams(), results: () => renderResults(),
+    paths: () => renderPaths(), shorts: () => renderShorts(), challenges: () => renderChallenges(), teams: () => renderTeams(), results: () => renderResults(), vault: () => renderVault(),
     schallenges: () => renderSChallenges(), sboard: () => renderSBoard(), splay: () => renderSPlay()
   };
   (V[VIEW] || renderHome)();
@@ -1261,7 +1261,8 @@ function shell(active, body) {
     ['shorts', '>', 'الشورتس'],
     ['challenges', '*', 'التحديات'],
     ['teams', '+', 'الفرق'],
-    ['results', '%', 'نتايج التحديات']
+    ['results', '%', 'نتايج التحديات'],
+    ['vault', '$', 'الخزنة']
   ];
   return `<div class="app-shell">
     <aside class="side">
@@ -1711,14 +1712,7 @@ function examsTab(c) {
   const grades = ST.gradeExam && exs.some(e => e.id === ST.gradeExam) ? gradesCard(c, ST.gradeExam) : '';
   const d = ST.exDraft && ST.exDraft.cid === c.id ? ST.exDraft : null;
   return `
-    <div class="card"><h3>إضافة امتحان من ملفات PDF</h3>
-      <p class="muted small">ملف الأسئلة بيتعرض للطالب زي ما هو. ملف الإجابات بيتقرأ ويتحفظ للتصحيح، ومحدش من الطلاب يشوفه.</p>
-      <input id="exPdfTitle" placeholder="عنوان الامتحان" style="margin:10px 0">
-      <div class="row"><label class="grow">ملف الأسئلة (PDF)<input type="file" id="exQFile" accept="application/pdf,.pdf"></label></div>
-      <div class="row" style="margin-top:10px"><label class="grow">ملف الإجابات (PDF)<input type="file" id="exAFile" accept="application/pdf,.pdf"></label></div>
-      <div class="row" style="margin-top:12px"><button onclick="readAnswerKey('${c.id}')">اقرأ ملف الإجابات</button></div>
-      ${d ? examDraftPreview(d) : ''}
-    </div>
+    ${examBuilderV2(c)}
     <div class="card">
       <details class="fmt"><summary class="muted" style="cursor:pointer">أو اكتب امتحان اختيار من متعدد يدوي</summary>
         <input id="exTitle" placeholder="عنوان الامتحان" style="margin:12px 0">
@@ -2399,7 +2393,7 @@ function renderStudentCourse() {
   const t = ST.stab || 'lessons';
   const tabs = [['lessons', 'المحتوى'], ['exams', 'الامتحانات'], ['cert', 'الشهادة'], ['chat', 'الشات']];
   const body = t === 'lessons' ? studentLessons(cid)
-    : t === 'exams' ? studentExams(cid)
+    : t === 'exams' ? studentExamsV2(cid)
       : t === 'cert' ? studentCertTab(c)
         : '<div class="card"><div id="chatBox"></div></div>';
   const st = studentStats(s.id);
@@ -2507,64 +2501,6 @@ function trackVideo(v, lid, sid) {
     if (await loadStudent() && VIEW === 'scourse') render();
     checkCourseDone(sid, s.courseId);
   });
-}
-function studentExams(cid) {
-  const exs = DB.exams.filter(e => e.courseId === cid);
-  if (!exs.length) return '<div class="card muted">لا توجد امتحانات في الكورس.</div>';
-  return exs.map((ex, i) => {
-    const g = DB.grades.find(x => x.studentId === SESSION.id && x.examId === ex.id);
-    if (g) {
-      return `<div class="card" style="--d:${(i % 6) * .04}s"><div class="row between"><h3 style="margin:0">${esc(ex.title)}</h3>
-        <span class="pill ok">${Math.round(g.score / (g.max || 1) * 100)}%</span></div>
-        <p style="margin:10px 0 0">درجتك: <b style="font-size:22px">${g.score}</b> / ${g.max}</p></div>`;
-    }
-    const sheet = ex.questionsFileId
-      ? `<iframe data-file="${ex.questionsFileId}" title="${esc(ex.title)}" style="width:100%;height:60vh;min-height:380px;border:0;border-radius:12px;margin-top:10px;background:#fff"></iframe>
-         <a class="ghost sm" style="display:inline-flex;margin-top:10px" data-file="${ex.questionsFileId}" target="_blank" rel="noopener">فتح ملف الأسئلة في تبويب جديد</a>`
-      : '';
-    const qs = (ex.questions || []).map((q, qi) => {
-      const name = `q_${ex.id}_${qi}`;
-      const head = `<div style="margin-bottom:6px"><b>${qi + 1}.</b> ${q.q ? esc(q.q) : ''}</div>`;
-      if (q.type === 'essay') {
-        return `<div style="margin:14px 0">${head}<textarea name="${name}" rows="4" placeholder="اكتب إجابتك هنا"></textarea></div>`;
-      }
-      const opts = q.opts && q.opts.length ? q.opts : ['A', 'B', 'C', 'D'];
-      return `<div style="margin:14px 0">${head}
-        ${opts.map((o, j) => `<label style="display:flex;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;border:1px solid var(--line);margin-bottom:6px">
-          <input type="radio" name="${name}" value="${j}" style="width:auto"> ${esc(o)}</label>`).join('')}
-      </div>`;
-    }).join('');
-    return `<div class="card" style="--d:${(i % 6) * .04}s"><h3>${esc(ex.title)}</h3>
-      ${sheet}
-      ${qs}
-      <button onclick="submitExam('${ex.id}')">تسليم الامتحان</button></div>`;
-  }).join('');
-}
-async function submitExam(exId) {
-  const ex = DB.exams.find(e => e.id === exId);
-  if (!ex) return;
-  const answers = [];
-  const missing = [];
-  (ex.questions || []).forEach((q, i) => {
-    const name = `q_${exId}_${i}`;
-    if (q.type === 'essay') {
-      const el = document.querySelector(`textarea[name="${name}"]`);
-      const t = el ? el.value.trim() : '';
-      if (!t) missing.push(i + 1);
-      answers.push(t);
-    } else {
-      const r = document.querySelector(`input[name="${name}"]:checked`);
-      if (!r) { missing.push(i + 1); answers.push(null); }
-      else answers.push(Number(r.value));
-    }
-  });
-  if (missing.length && !confirm(`فيه أسئلة مش متجاوب عليها (${missing.join('، ')}). تسلّم برضه؟`)) return;
-  try {
-    const res = await studentRpc('student_submit_exam', { p_exam: exId, p_answers: answers });
-    await loadStudent();
-    toast('تم تسليم الامتحان · درجتك ' + res.score + '/' + res.max);
-    render();
-  } catch (e) { console.error(e); toast(rpcErrMsg(e)); }
 }
 function studentCertTab(c) {
   const s = getStudent(SESSION.id);

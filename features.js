@@ -494,7 +494,12 @@ function homeShortsHTML() {
 }
 
 /* بيتنده بعد كل رسم: بيشغّل الفيديو اللي ظاهر بس ويوقف الباقي */
-function afterRender() {
+function shortsAfterRender() {
+  $$('[data-exam-load]').forEach(el => {
+    if (el.dataset.loaded) return;
+    el.dataset.loaded = '1';
+    loadExamInto(el, el.dataset.examLoad);
+  });
   const vids = $$('.shorts-feed video');
   if (!vids.length || !('IntersectionObserver' in window)) return;
   const io = new IntersectionObserver(entries => entries.forEach(en => {
@@ -503,4 +508,203 @@ function afterRender() {
     else v.pause();
   }), { threshold: [0, 0.6] });
   vids.forEach(v => io.observe(v));
+}
+
+/* ==========================================================================
+   الامتحانات التفاعلية (v4)
+   الأدمن: يرفع PDF الأسئلة → الكود يقرأ الأسئلة والاختيارات → الأدمن يختار الإجابة الصح
+   الطالب: يشوف الأسئلة كفورم تفاعلي → يسلّم → النتيجة فوراً + الإجابة الصح للأسئلة الغلط
+========================================================================== */
+const EXAM_QS = {};   // أسئلة الامتحان اللي الطالب فاتحه (عشان التسليم)
+
+/* ---------- قراءة الأسئلة من نص الـ PDF ---------- */
+function parseExamText(text) {
+  const norm = String(text || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const lines = norm.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const qRe = /^(\d{1,3})\s*[\).\-:：]\s*(.+)$/;
+  const oRe = /^([A-Ea-eأبجدهـ])\s*[\).\-:：]\s*(.+)$/;
+  const out = [];
+  let cur = null;
+  lines.forEach(line => {
+    const q = line.match(qRe);
+    if (q) { cur = { q: q[2].trim(), opts: [], correct: -1, type: 'mcq' }; out.push(cur); return; }
+    if (!cur) return;                              // كلام قبل أول سؤال (عنوان مثلاً) بيتجاهل
+    const o = line.match(oRe);
+    if (o) { cur.opts.push(o[2].trim()); return; }
+    if (cur.opts.length) cur.opts[cur.opts.length - 1] += ' ' + line;   // سطر تكملة لاختيار
+    else cur.q += ' ' + line;                                           // سطر تكملة للسؤال
+  });
+  out.forEach(q => {
+    if (!q.opts.length && /صح|خطأ|غلط/.test(q.q)) q.opts = ['صح', 'غلط'];
+    if (q.opts.length < 2) { q.type = 'essay'; q.opts = []; }
+  });
+  return out;
+}
+
+/* ---------- الأدمن: بناء الامتحان ---------- */
+function examBuilderCard(c) {
+  const d = ST.exDraft && ST.exDraft.cid === c.id ? ST.exDraft : null;
+  if (!d) {
+    return `<div class="card"><h3>إضافة امتحان من ملف PDF</h3>
+      <p class="muted small">ارفع ملف الأسئلة. الكود بيقرأ الأسئلة والاختيارات، وبعدين انت تختار الإجابة الصح لكل سؤال. الطالب بيشوف الامتحان تفاعلي من غير ملف الإجابات.</p>
+      <input id="exPdfTitle" placeholder="عنوان الامتحان" style="margin:10px 0">
+      <input type="file" id="exQFile" accept="application/pdf,.pdf">
+      <div class="row" style="margin-top:12px"><button onclick="examReadPdf('${c.id}')">اقرأ الملف</button></div>
+    </div>`;
+  }
+  const qs = d.questions.map((q, i) => examQHTML(q, i)).join('') ||
+    '<p class="muted">مقدرتش أقرأ أسئلة من الملف. ضيف الأسئلة يدوي بزرار + سؤال، أو جرّب PDF نصي مش صورة.</p>';
+  return `<div class="card">
+    <h3>مراجعة الامتحان: ${esc(d.title)}</h3>
+    <p class="muted small">اختار الإجابة الصح بالدائرة جنب كل اختيار. لو القراءة مش دقيقة عدّل النص.</p>
+    ${qs}
+    <div class="row" style="margin-top:12px"><button class="ghost sm" onclick="examAddQ()">+ سؤال</button></div>
+    <div class="row" style="margin-top:14px"><button onclick="examSave()">احفظ الامتحان</button>
+      <button class="ghost sm" onclick="ST.exDraft=null;render()">إلغاء</button></div>
+  </div>`;
+}
+function examQHTML(q, i) {
+  const isEssay = q.type === 'essay';
+  const opts = isEssay ? '<p class="muted small">سؤال مقالي: بيتصحح يدوي من المدير.</p>'
+    : `<div class="small muted" style="margin-top:6px">الاختيارات (اختار الصح):</div>` +
+      q.opts.map((o, j) => `<div class="row" style="margin:4px 0">
+        <input type="radio" name="exc_${i}" ${q.correct === j ? 'checked' : ''} onchange="examPick(${i},${j})" style="width:auto">
+        <input value="${esc(o)}" class="grow" oninput="examOpt(${i},${j},this.value)"></div>`).join('') +
+      `<button class="ghost sm" onclick="examAddOpt(${i})">+ اختيار</button>`;
+  return `<div class="card" style="margin-top:10px">
+    <div class="row">
+      <b>${i + 1}.</b>
+      <select onchange="examType(${i},this.value)">
+        <option value="mcq" ${isEssay ? '' : 'selected'}>اختيار</option>
+        <option value="essay" ${isEssay ? 'selected' : ''}>مقالي</option>
+      </select>
+      <button class="ghost sm danger-txt" onclick="examDelQ(${i})">حذف</button>
+    </div>
+    <textarea rows="2" style="width:100%;margin-top:6px" oninput="examQ(${i},this.value)">${esc(q.q)}</textarea>
+    ${opts}
+  </div>`;
+}
+async function examReadPdf(cid) {
+  const title = ($('#exPdfTitle').value || '').trim();
+  const qFile = $('#exQFile').files[0];
+  if (!title) return toast('اكتب عنوان الامتحان');
+  if (!qFile) return toast('اختار ملف الأسئلة');
+  toast('جاري قراءة الملف...');
+  let text = '';
+  try { text = await readPdfText(qFile); }
+  catch (e) { console.error(e); return toast('مش قادر أقرأ الملف · اتأكد إنه PDF نصي مش صورة'); }
+  const questions = parseExamText(text);
+  ST.exDraft = { cid, title, qFile, questions };
+  toast(questions.length ? `اتقرأ ${questions.length} سؤال · راجعهم واختار الإجابات` : 'مفيش أسئلة اتقرت · ضيفهم يدوي');
+  render();
+}
+function examPick(i, j) { ST.exDraft.questions[i].correct = j; }
+function examOpt(i, j, v) { ST.exDraft.questions[i].opts[j] = v; }
+function examQ(i, v) { ST.exDraft.questions[i].q = v; }
+function examType(i, t) {
+  const q = ST.exDraft.questions[i];
+  q.type = t;
+  if (t === 'essay') { q.opts = []; q.correct = -1; }
+  else if (!q.opts.length) { q.opts = ['', '']; q.correct = -1; }
+  render();
+}
+function examAddOpt(i) { ST.exDraft.questions[i].opts.push(''); render(); }
+function examAddQ() { ST.exDraft.questions.push({ type: 'mcq', q: '', opts: ['', ''], correct: -1 }); render(); }
+function examDelQ(i) { ST.exDraft.questions.splice(i, 1); render(); }
+async function examSave() {
+  const d = ST.exDraft;
+  if (!d) return;
+  if (!d.questions.length) return toast('ضيف سؤال واحد على الأقل');
+  for (let i = 0; i < d.questions.length; i++) {
+    const q = d.questions[i];
+    if (!String(q.q || '').trim()) return toast(`السؤال ${i + 1} فاضي`);
+    if (q.type === 'mcq') {
+      if (q.opts.some(o => !String(o).trim())) return toast(`في اختيار فاضي في السؤال ${i + 1}`);
+      if (q.opts.length < 2 || q.correct < 0 || q.correct >= q.opts.length) return toast(`اختار الإجابة الصح للسؤال ${i + 1}`);
+    }
+  }
+  const qId = uid();
+  try { await putFile(qId, d.qFile); }
+  catch (e) { console.error(e); return toast('مش قادر أرفع ملف الأسئلة'); }
+  const questions = d.questions.map(q => q.type === 'essay'
+    ? { type: 'essay', q: q.q.trim() }
+    : { type: 'mcq', q: q.q.trim(), opts: q.opts.map(o => o.trim()), correct: q.correct });
+  DB.exams.push({ id: uid(), courseId: d.cid, title: d.title, questionsFileId: qId, questionsFileName: d.qFile.name, questions });
+  ST.exDraft = null;
+  save(); toast('تم حفظ الامتحان'); render();
+}
+
+/* ---------- الطالب: الامتحانات ---------- */
+function studentExams(cid) {
+  const exs = DB.exams.filter(e => e.courseId === cid);
+  if (!exs.length) return '<div class="card muted">لا توجد امتحانات في الكورس.</div>';
+  return exs.map((ex, i) => {
+    const style = `--d:${(i % 6) * .04}s`;
+    const g = DB.grades.find(x => x.studentId === SESSION.id && x.examId === ex.id);
+    if (g) return examResultCard(ex, g, style);
+    return `<div class="card" style="${style}">
+      <h3>${esc(ex.title)}</h3>
+      <div data-exam-load="${ex.id}" class="exam-box"><p class="muted small">جاري تحميل الامتحان...</p></div>
+    </div>`;
+  }).join('');
+}
+function examResultCard(ex, g, style) {
+  const review = g.review || [];
+  const rows = review.map(r => {
+    if (r.type === 'essay') return `<li class="muted"><b>${r.n}.</b> ${esc(r.q || '')} · مقالي، بيتصحح من المدير</li>`;
+    const picked = r.picked != null && r.opts ? r.opts[r.picked] : null;
+    if (r.ok) return `<li class="ok"><b>${r.n}.</b> ${esc(r.q || '')} ✔ ${esc(picked || '')}</li>`;
+    return `<li class="bad"><b>${r.n}.</b> ${esc(r.q || '')} ✘ إجابتك: ${esc(picked || 'ما اخترتش')} · <b>الصح: ${esc(r.correctText || '')}</b></li>`;
+  }).join('');
+  return `<div class="card" style="${style}">
+    <div class="row"><h3 style="margin:0" class="grow">${esc(ex.title)}</h3>
+      <span class="pill ok">${Math.round((g.score / (g.max || 1)) * 100)}%</span></div>
+    <p style="margin:10px 0 0">درجتك: <b style="font-size:22px">${g.score}</b> / ${g.max}</p>
+    ${rows ? `<ol class="review">${rows}</ol>` : ''}
+  </div>`;
+}
+async function loadExamInto(el, exId) {
+  let qs;
+  try { qs = await studentRpc('student_exam_questions', { p_exam: exId }); }
+  catch (e) { console.error(e); el.innerHTML = `<p class="bad">${esc(rpcErrMsg(e))}</p>`; return; }
+  EXAM_QS[exId] = qs;
+  const ex = DB.exams.find(e => e.id === exId) || {};
+  const pdf = ex.questionsFileId
+    ? `<details class="small" style="margin-bottom:12px"><summary style="cursor:pointer">عرض ملف الامتحان الأصلي</summary>
+         <iframe id="pdf_${exId}" title="${esc(ex.title)}" style="width:100%;height:50vh;min-height:300px;border:0;border-radius:12px;margin-top:8px;background:#fff"></iframe></details>`
+    : '';
+  const items = qs.map(q => {
+    const name = `eq_${exId}_${q.n}`;
+    const head = `<div style="margin-bottom:6px"><b>${q.n}.</b> ${esc(q.q || ('سؤال ' + q.n))}</div>`;
+    if (q.type === 'essay') return `<div class="eq">${head}<textarea name="${name}" rows="4" style="width:100%" placeholder="اكتب إجابتك"></textarea></div>`;
+    return `<div class="eq">${head}${(q.opts || []).map((o, j) => `<label class="opt">
+      <input type="radio" name="${name}" value="${j}" style="width:auto"> ${esc(o)}</label>`).join('')}</div>`;
+  }).join('');
+  el.innerHTML = `${pdf}${items}
+    <button style="margin-top:12px" onclick="submitExamNow('${exId}')">سلّم الامتحان</button>`;
+  const fr = el.querySelector(`#pdf_${exId}`);
+  if (fr && ex.questionsFileId) fr.src = MEDIA + ex.questionsFileId;
+}
+async function submitExamNow(exId) {
+  const box = document.querySelector(`[data-exam-load="${exId}"]`);
+  const qs = EXAM_QS[exId] || [];
+  if (!box || !qs.length) return;
+  const answers = [], missing = [];
+  qs.forEach(q => {
+    const name = `eq_${exId}_${q.n}`;
+    if (q.type === 'essay') {
+      const t = ((box.querySelector(`textarea[name="${name}"]`) || {}).value || '').trim();
+      answers.push(t); if (!t) missing.push(q.n);
+    } else {
+      const r = box.querySelector(`input[name="${name}"]:checked`);
+      answers.push(r ? Number(r.value) : null); if (!r) missing.push(q.n);
+    }
+  });
+  if (missing.length && !confirm(`فيه أسئلة مش متجاوب عليها (${missing.join('، ')}). تسلّم برضه؟`)) return;
+  try {
+    const res = await studentRpc('student_submit_exam', { p_exam: exId, p_answers: answers });
+    await loadStudent();
+    toast(`درجتك ${res.score} / ${res.max}`);
+    render();
+  } catch (e) { console.error(e); toast(rpcErrMsg(e)); }
 }

@@ -321,3 +321,104 @@ body.modal-open{overflow:hidden}
 .tests li.ok, .ch-out li.ok { color: #16a34a; }
 .tests li.bad, .ch-out li.bad, .bad { color: #dc2626; }
 .me td { font-weight: 700; }
+
+/* ===== الامتحان التفاعلي ===== */
+.eq { margin: 14px 0; }
+.opt { display: flex; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 9px; cursor: pointer; border: 1px solid #334155; margin-bottom: 6px; }
+.review { margin: 12px 0 0; padding-inline-start: 22px; }
+.review li { margin: 6px 0; line-height: 1.7; }
+.review li.ok { color: #16a34a; }
+.review li.bad { color: #dc2626; }
+
+/* ==========================================================================
+   الامتحانات التفاعلية · الخزنة · المظهر · الأنيميشن
+   ========================================================================== */
+
+/* --- المظهر الداكن (الافتراضي): ذهبي وفخم --- */
+body { background: radial-gradient(1200px 600px at 80% -10%, rgba(233,185,73,.08), transparent 60%), var(--bg); }
+h2 { background: linear-gradient(90deg, #fff1c2, #e9b949 45%, #b98b2e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.card:hover { transform: translateY(-2px); border-color: rgba(233,185,73,.45); box-shadow: 0 22px 50px rgba(233,185,73,.08), var(--sh); }
+.card { animation: pop .5s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+button { transition: transform .15s ease, filter .2s ease, box-shadow .25s ease; }
+button:hover { filter: brightness(1.08); box-shadow: 0 8px 22px rgba(233,185,73,.15); }
+button:active { transform: scale(.97); }
+input, select, textarea { transition: border-color .2s, box-shadow .2s; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(233,185,73,.18); }
+
+/* --- المظهر الفاتح: أبيض وزيتوني --- */
+:root[data-theme="light"] {
+  --bg:#f6f7ef; --bg2:#eef0e2;
+  --panel:#ffffff; --panel2:#f3f5e8; --panel3:#e6ebd0;
+  --line:#d6dcbd; --line2:#b8c28d;
+  --txt:#2b3420; --mut:#66714a; --mut2:#8a9469;
+  --acc:#5b6b22; --acc2:#7d9a2d; --acc3:#8a7a2a;
+  --gold:#8a6d1e; --ok:#3f7d3a; --bad:#b4362f;
+  --sh:0 14px 36px rgba(60,70,30,.14);
+  color-scheme: light;
+}
+:root[data-theme="light"] body { background: var(--bg); }
+:root[data-theme="light"] h2 { background: none; color: var(--txt); -webkit-text-fill-color: var(--txt); }
+:root[data-theme="light"] .card { background: #ffffff; border-color: var(--line); }
+:root[data-theme="light"] .card:hover { border-color: #b8c28d; box-shadow: 0 18px 40px rgba(60,70,30,.12); }
+:root[data-theme="light"] input, :root[data-theme="light"] select, :root[data-theme="light"] textarea { background: #ffffff; color: var(--txt); border-color: var(--line); }
+:root[data-theme="light"] #codeRain { opacity: .12; }
+:root[data-theme="light"] p:not(.muted), :root[data-theme="light"] li { color: #4a5532; }
+:root[data-theme="light"] .hero p b, :root[data-theme="light"] .hero b { color: #2b3420; }
+:root[data-theme="light"] .side, :root[data-theme="light"] .stu-top, :root[data-theme="light"] .home-top { background: rgba(255,255,255,.9); border-color: var(--line); }
+:root[data-theme="light"] .code-out, :root[data-theme="light"] .ex-rev.neutral { background: #f1f4e3; }
+:root[data-theme="light"] .ch-frame { background: #ffffff; border-color: var(--line); }
+:root[data-theme="light"] .shorts-feed { background: #1d2414; }
+
+/* --- زرار تغيير المظهر --- */
+.theme-btn { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); z-index: 60; width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(233,185,73,.5); background: linear-gradient(135deg, #1b2236, #0e1526); color: #e9b949; font-size: 20px; cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.35); padding: 0; }
+:root[data-theme="light"] .theme-btn { background: linear-gradient(135deg, #ffffff, #eef0e2); color: #5b6b22; border-color: #b8c28d; }
+.theme-btn:hover { transform: rotate(18deg) scale(1.06); }
+
+/* --- الامتحان التفاعلي --- */
+.ex-card { margin-bottom: 18px; }
+.ex-bar { height: 8px; border-radius: 99px; background: var(--panel3); overflow: hidden; margin: 6px 0 4px; }
+.ex-bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #b98b2e, #e9b949, #fff1c2); transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.ex-q { padding: 12px 0; border-bottom: 1px dashed var(--line); animation: fadeUp .45s ease both; animation-delay: var(--d, 0s); }
+.ex-q:last-of-type { border-bottom: 0; }
+.ex-q textarea { width: 100%; margin-top: 8px; }
+.ex-opts { display: grid; gap: 8px; margin-top: 10px; }
+.ex-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: transform .15s, border-color .2s, background .2s; }
+.ex-opt:hover { transform: translateX(-3px); border-color: var(--gold); }
+.ex-opt:has(input:checked) { border-color: var(--gold); background: rgba(233,185,73,.10); }
+.ex-opt input { accent-color: var(--gold); }
+.ex-opt.admin.on { border-color: var(--ok); background: rgba(52,211,153,.10); }
+.ex-rev { padding: 12px 14px; border-radius: 12px; margin-top: 10px; border: 1px solid var(--line); animation: popIn .45s ease both; animation-delay: var(--d, 0s); }
+.ex-rev.right { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.08); }
+.ex-rev.wrong { border-color: rgba(251,113,133,.5); background: rgba(251,113,133,.08); }
+.ex-rev .ok { color: var(--ok); }
+.ex-rev .good { color: var(--ok); font-weight: 700; }
+.ex-rev .bad, .bad { color: var(--bad); }
+.score-ring { --p: 0; width: 150px; height: 150px; margin: 8px auto 4px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(#e9b949 calc(var(--p) * 1%), var(--panel3) 0); animation: spin-in .9s cubic-bezier(.2,.8,.2,1) both; box-shadow: 0 0 40px rgba(233,185,73,.2); }
+.score-ring > div { width: 118px; height: 118px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; text-align: center; }
+.score-ring b { font-size: 34px; color: var(--gold); display: block; font-variant-numeric: tabular-nums; }
+.score-ring small { color: var(--mut); }
+@keyframes spin-in { from { transform: rotate(-200deg) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* --- الخزنة --- */
+.vault-hero { text-align: center; padding: 28px 20px; background: radial-gradient(500px 240px at 50% 0%, rgba(233,185,73,.16), transparent 70%), var(--panel); }
+.vault-total { font-size: clamp(42px, 9vw, 72px); font-weight: 800; color: var(--gold); line-height: 1.1; margin: 8px 0; font-variant-numeric: tabular-nums; text-shadow: 0 0 30px rgba(233,185,73,.35); animation: floatY 5s ease-in-out infinite; }
+.vault-total small { font-size: 18px; margin-inline-start: 8px; color: var(--mut); }
+.vault-stats { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; margin-top: 14px; }
+.vault-stats b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.vault-stats small { color: var(--mut); }
+.vrow { margin-bottom: 14px; animation: slideR .5s ease both; animation-delay: var(--d, 0s); }
+.vbar { height: 12px; border-radius: 99px; background: var(--panel3); overflow: hidden; margin-top: 6px; }
+.vbar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #b98b2e, #e9b949); animation: growW 1.1s cubic-bezier(.2,.8,.2,1) forwards .2s; }
+:root[data-theme="light"] .vbar i { background: linear-gradient(90deg, #5b6b22, #8a9a3a); }
+@keyframes growW { from { width: 0; } to { width: var(--w); } }
+.vault-total[data-count], .vault-stats b { will-change: contents; }
+
+/* --- المظهر والحركة العامة --- */
+.stu-nav button, .home-nav a, .nav { transition: background .2s, color .2s, transform .15s; }
+.nav:hover { transform: translateX(-3px); }
+.home-courses .card, .path-card, .short-row { transition: transform .25s, box-shadow .25s; }
+.path-card:hover { transform: translateY(-4px); }
+.shorts-feed .short video { transition: transform .4s; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
