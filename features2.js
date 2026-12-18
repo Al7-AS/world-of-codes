@@ -83,16 +83,6 @@ function parseExamPdf(text) {
   return { questions, problems };
 }
 
-function examBuilderV2(c) {
-  const d = EXV2 && EXV2.cid === c.id ? EXV2 : null;
-  return `<div class="card exv2">
-    <h3>إضافة امتحان من PDF</h3>
-    <p class="muted small">ارفع ملف الأسئلة (PDF نصي مش صورة). المنصة هتقرأ الأسئلة والاختيارات، وانت تدوس على الإجابة الصح لكل سؤال.</p>
-    <div class="row"><input id="exv2Title" placeholder="عنوان الامتحان" class="grow" value="${d ? esc(d.title) : ''}"></div>
-    <div class="row" style="margin-top:8px"><input type="file" id="exv2File" accept="application/pdf,.pdf" onchange="exv2Read('${c.id}')"></div>
-    ${d ? examV2Editor(d) : ''}
-  </div>`;
-}
 
 async function exv2Read(cid) {
   const f = $('#exv2File').files[0];
@@ -106,33 +96,6 @@ async function exv2Read(cid) {
   render();
 }
 
-function examV2Editor(d) {
-  const rows = d.questions.map((q, i) => {
-    const kindSel = `<select onchange="exv2Kind(${i},this.value)">
-      <option value="choice" ${q.kind === 'choice' ? 'selected' : ''}>اختيار</option>
-      <option value="tf" ${q.kind === 'tf' ? 'selected' : ''}>صح / غلط</option>
-      <option value="essay" ${q.kind === 'essay' ? 'selected' : ''}>مقالي</option></select>`;
-    const body = q.kind === 'essay'
-      ? `<textarea rows="2" placeholder="الإجابة النموذجية (للمدير)" oninput="EXV2.questions[${i}].model=this.value">${esc(q.model || '')}</textarea>`
-      : (q.opts.length >= 2
-        ? `<div class="ex-opts">${q.opts.map((o, k) => `<label class="ex-opt admin ${q.correct === k ? 'on' : ''}">
-            <input type="radio" name="exv2_${i}" ${q.correct === k ? 'checked' : ''} onchange="exv2Correct(${i},${k})">
-            <span>${esc(o)}</span></label>`).join('')}</div>`
-        : '<p class="small bad">مفيش اختيارات للسؤال ده · غيّر النوع لمقالي</p>');
-    return `<div class="ex-q" style="--d:${i * .03}s">
-      <div class="row small"><b class="grow">${i + 1}. ${esc(q.q)}</b>${kindSel}</div>${body}</div>`;
-  }).join('');
-  const missing = d.questions.filter(q => q.kind !== 'essay' && q.correct == null).length;
-  const probs = (d.problems || []).length ? `<p class="bad small">${esc(d.problems.join(' · '))}</p>` : '';
-  return `<div class="exv2-list">
-    <h3>الأسئلة (${d.questions.length})</h3>${probs}${rows}
-    <div class="row" style="margin-top:12px">
-      <button class="sm" onclick="exv2Save()">حفظ الامتحان</button>
-      <button class="ghost sm" onclick="EXV2=null;render()">إلغاء</button>
-    </div>
-    <p class="muted small">${missing ? `فيه ${missing} سؤال لسه معندوش إجابة صح` : 'كل الأسئلة ليها إجابة. راجع وحفظ.'}</p>
-  </div>`;
-}
 function exv2Correct(i, k) { EXV2.questions[i].correct = k; render(); }
 function exv2Kind(i, kind) {
   const q = EXV2.questions[i];
@@ -142,24 +105,6 @@ function exv2Kind(i, kind) {
   render();
 }
 
-async function exv2Save() {
-  const d = EXV2;
-  if (!d) return;
-  const title = ($('#exv2Title').value || d.title || '').trim();
-  if (!title) return toast('اكتب عنوان الامتحان');
-  if (!d.questions.length) return toast('مفيش أسئلة اتقرت من الملف');
-  const missing = d.questions.filter(q => q.kind !== 'essay' && q.correct == null).length;
-  if (missing) return toast(`فيه ${missing} سؤال لسه معندوش إجابة صح`);
-  const fileId = uid();
-  try { await putFile(fileId, d.qFile); }
-  catch (e) { console.error(e); return toast('مش قادر أرفع ملف الامتحان'); }
-  const questions = d.questions.map(q => q.kind === 'essay'
-    ? { type: 'essay', q: q.q, model: q.model || '' }
-    : { type: 'mcq', q: q.q, opts: q.opts, correct: q.correct });
-  DB.exams.push({ id: uid(), courseId: d.cid, title, sourceFileId: fileId, sourceFileName: d.qFile.name, questions, model: {} });
-  EXV2 = null;
-  save(); toast('تم حفظ الامتحان'); render();
-}
 
 /* ==========================================================================
    الطالب: الامتحان التفاعلي

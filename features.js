@@ -444,28 +444,6 @@ async function renderSBoard() {
 /* ==========================================================================
    الطالب: الملعب (تجربة حرة، مش بتأثر على النقاط)
 ========================================================================== */
-function renderSPlay() {
-  $('#app').innerHTML = studentShell('splay', `
-    <div class="card">
-      <h2>الملعب</h2>
-      <p class="muted small">جرّب الكود زي ما تحب. التجربة دي مش بتتسجل ومش بتأثر على نقاطك.</p>
-      <div class="row"><select id="plLang"><option value="js">JavaScript</option><option value="html">HTML/CSS</option></select></div>
-      <textarea id="plCode" class="code-area" rows="12" spellcheck="false" style="margin-top:8px">${esc(PLAY.code)}</textarea>
-      <div class="row" style="margin-top:8px"><button class="sm" onclick="runPlay()">شغّل</button></div>
-      <div id="plOut" class="ch-preview"></div>
-    </div>`);
-  $('#plLang').value = PLAY.lang;
-  $('#plLang').onchange = e => { PLAY.lang = e.target.value; };
-  $('#plCode').oninput = e => { PLAY.code = e.target.value; };
-}
-async function runPlay() {
-  const out = $('#plOut');
-  if (PLAY.lang === 'html') { await runHtml(PLAY.code, [], out); return; }
-  out.innerHTML = '<p class="muted small">جاري التشغيل...</p>';
-  const r = await runJs(PLAY.code, []);
-  out.innerHTML = (r.fatal ? `<p class="bad">${esc(r.fatal)}</p>` : '')
-    + `<pre class="code-out">${esc((r.logs || []).join('\n') || '(مفيش مخرجات)')}</pre>`;
-}
 
 /* ==========================================================================
    الصفحة الرئيسية: المسارات + الشورتس (نظام تيك توك)
