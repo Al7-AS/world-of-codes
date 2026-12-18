@@ -1290,6 +1290,7 @@ async function adminLogin() {
 function shell(active, body) {
   const nav = [
     ['dashboard', '~', 'لوحة التحكم'],
+    ['arena', '⚡', 'ساحة المطورين'],
     ['courses', '{}', 'الكورسات'],
     ['dms', '@', 'رسائل الطلاب'],
     ['inquiries', '!', 'طلبات الاشتراك'],
@@ -1300,8 +1301,7 @@ function shell(active, body) {
     ['teams', '+', 'الفرق'],
     ['results', '%', 'نتايج التحديات'],
     ['vault', '$', 'الخزنة'],
-    ['workspace', '⌘', 'المشاريع والمهام'],
-    ['arena', '⚡', 'ساحة المطورين']
+    ['workspace', '⌘', 'المشاريع والمهام']
   ];
   return `<div class="app-shell">
     <aside class="side">
