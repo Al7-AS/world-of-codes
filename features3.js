@@ -31,13 +31,23 @@ function renderSPlay() {
   const cur = PLAY.lang;
   $('#app').innerHTML = studentShell('splay', `
     <div class="vsc" id="vsc">
-      <div class="vsc-titlebar"><i></i><i></i><i></i><span>الملعب · ${cur === 'html' ? 'index.html' : 'main.js'}</span></div>
+      <div class="vsc-titlebar"><i></i><i></i><i></i><span>playground — ${cur === 'html' ? 'index.html' : 'main.js'} — Visual Studio Code</span></div>
+      <div class="vsc-body">
+      <div class="vsc-activity"><span class="on">▤</span><span>⌕</span><span>⎇</span><span>▷</span><span>⚙</span></div>
+      <div class="vsc-explorer">
+        <div class="vsc-exh">EXPLORER</div>
+        <div class="vsc-folder">▾ PLAYGROUND</div>
+        <button class="vsc-file ${cur === 'js' ? 'on' : ''}" onclick="playSwitch('js')"><em>JS</em> main.js</button>
+        <button class="vsc-file ${cur === 'html' ? 'on' : ''}" onclick="playSwitch('html')"><em>H</em> index.html</button>
+      </div>
+      <div class="vsc-main">
       <div class="vsc-tabs">
         <button class="vsc-tab ${cur === 'js' ? 'on' : ''}" onclick="playSwitch('js')"><em>JS</em> main.js</button>
         <button class="vsc-tab ${cur === 'html' ? 'on' : ''}" onclick="playSwitch('html')"><em>HTML</em> index.html</button>
         <span class="grow"></span>
         <button class="vsc-run" onclick="runPlay()">▶ شغّل <small>Ctrl+Enter</small></button>
       </div>
+      <div class="vsc-crumb">playground › ${cur === 'html' ? 'index.html' : 'main.js'}</div>
       <div class="vsc-editor">
         <div class="vsc-gutter" id="vscGut"></div>
         <div class="vsc-codewrap">
@@ -49,6 +59,8 @@ function renderSPlay() {
         <div class="vsc-outbar"><span>الناتج</span><button class="vsc-clear" onclick="$('#vscLog').innerHTML=''">مسح</button></div>
         <div id="vscLog" class="vsc-log"><div class="vsc-hint">اضغط "شغّل" عشان تشوف الناتج هنا</div></div>
         <div id="vscPrev" class="vsc-prev" ${cur === 'html' ? '' : 'hidden'}></div>
+      </div>
+      </div>
       </div>
       <div class="vsc-status">
         <span>${cur === 'html' ? 'HTML' : 'JavaScript'}</span>
